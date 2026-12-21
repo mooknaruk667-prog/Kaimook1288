@@ -7,6 +7,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
 
+# ต้องเป็นคำสั่งแรกสุดของ Streamlit เสมอ
+st.set_page_config(page_title="ระบบ Report ข้อมูลจิตเวช", page_icon="🌿", layout="wide")
+
 PROTO = "https" + "://"
 SHEET_ID = "1dtpMxycg0en1_zdtsQreeLohqOVEqNyZyxCI26O5Zlc"
 SHEET_URL = f"{PROTO}docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv"
@@ -84,7 +87,6 @@ def build_excel(export_df, export_cols):
                         ws.cell(row=r_idx, column=c_idx).value = "โหลดรูปไม่ได้"
     return buf.getvalue()
 
-st.set_page_config(page_title="ระบบ Report ข้อมูลจิตเวช", page_icon="🌿", layout="wide")
 st.markdown("<style>.stApp{background-color:#F8FAFC;} h1{color:#0284c7;font-family:'Sarabun',sans-serif;} [data-testid='stMetric']{background:#fff;border-radius:16px;padding:20px;border:1px solid #e2e8f0;border-left:6px solid #0ea5e9;}</style>", unsafe_allow_html=True)
 
 c_title, c_btn = st.columns([3, 1])
@@ -184,7 +186,6 @@ if df is not None:
 
             st.markdown("---")
             pc1, pc2 = st.columns(2)
-            # ซ่อนตารางไว้ก่อนเสมอเมื่อเปิดหน้าเว็บขึ้นมาใหม่
             show_table = pc1.toggle("👁️ แสดงตารางข้อมูลผู้ป่วยบนหน้าจอ", value=False)
             mask_pii = pc2.toggle("🔒 ปิดบังชื่อและข้อมูลส่วนบุคคล (PDPA Mode)", value=False)
             wdf = mask_pdpa(fdf) if mask_pii else fdf.copy()
