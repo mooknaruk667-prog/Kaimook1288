@@ -118,7 +118,7 @@ def get_age_counts(d):
             return pd.cut(nums, bins=bins, labels=labels).value_counts(sort=False)
     return pd.Series(dtype=int)
 
-def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
+def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True, fig_w=5.2, row_h=0.38):
     st.markdown(f"**{title}**")
     counts = counts[counts > 0]
     if len(counts) == 0:
@@ -126,7 +126,7 @@ def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
         return
     total = int(counts.sum())
     top_c = counts.head(top_n)[::-1] if sort_desc else counts[::-1]
-    fig, ax = plt.subplots(figsize=(5.2, max(2.4, len(top_c) * 0.42)))
+    fig, ax = plt.subplots(figsize=(fig_w, max(2.1, len(top_c) * row_h)))
     fig.patch.set_alpha(0.0)
     ax.set_facecolor("none")
     bars = ax.barh(top_c.index.astype(str), top_c.values, color=bar_color, height=0.62)
@@ -143,7 +143,7 @@ def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
             fontproperties=fp(8.5, True),
         )
     for lbl in ax.get_yticklabels():
-        lbl.set_fontproperties(fp(9, False))
+        lbl.set_fontproperties(fp(8.5, False))
         lbl.set_color("#334155")
     for lbl in ax.get_xticklabels():
         lbl.set_fontproperties(fp(8, False))
@@ -151,7 +151,7 @@ def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
     for sp in ["top", "right"]: ax.spines[sp].set_visible(False)
     for sp in ["left", "bottom"]: ax.spines[sp].set_color("#cbd5e1")
     plt.tight_layout()
-    st.pyplot(fig)
+    st.pyplot(fig, use_container_width=True)
     plt.close(fig)
 
 def mask_pdpa(df_in):
@@ -344,8 +344,11 @@ if df is not None:
                     case_s = clean_series(fdf["คดี"]).value_counts()
                     draw_hbar(case_s, "⚖️ ประเภทคดี 10 อันดับแรก", "#8b5cf6", top_n=10)
 
-                dist_s = clean_series(fdf["อ."]).value_counts()
-                draw_hbar(dist_s, "📍 10 อันดับอำเภอที่อยู่อาศัย (อ.)", "#f59e0b", top_n=10)
+                # ย่อขนาดกราฟอำเภอให้อยู่ในกรอบ 1 คอลัมน์และกระชับความสูง เห็นครบทั้ง 10 อันดับในจอเดียว
+                g5, _ = st.columns(2)
+                with g5:
+                    dist_s = clean_series(fdf["อ."]).value_counts()
+                    draw_hbar(dist_s, "📍 10 อันดับอำเภอที่อยู่อาศัย (อ.)", "#f59e0b", top_n=10, fig_w=5.0, row_h=0.30)
 
             st.markdown("---")
             pc1, pc2 = st.columns(2)
