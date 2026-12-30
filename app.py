@@ -13,7 +13,6 @@ st.set_page_config(page_title="ระบบ Report ข้อมูลจิต�
 PROTO = "https" + "://"
 SHEET_ID = "1dtpMxycg0en1_zdtsQreeLohqOVEqNyZyxCI26O5Zlc"
 SHEET_URL = f"{PROTO}docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv"
-EDIT_URL = f"{PROTO}docs.google.com/spreadsheets/d/{SHEET_ID}/edit"
 FONT_URL = f"{PROTO}github.com/googlefonts/sarabun/raw/main/fonts/ttf/Sarabun-Regular.ttf"
 
 ID_RED = "15P_z1gObqnm29vn-afAJ4JeMRQ4Y-IZw"
@@ -89,13 +88,8 @@ def build_excel(export_df, export_cols):
 
 st.markdown("<style>.stApp{background-color:#F8FAFC;} h1{color:#0284c7;font-family:'Sarabun',sans-serif;} [data-testid='stMetric']{background:#fff;border-radius:16px;padding:20px;border:1px solid #e2e8f0;border-left:6px solid #0ea5e9;}</style>", unsafe_allow_html=True)
 
-c_title, c_btn = st.columns([3, 1])
-with c_title:
-    st.title("🌿 ระบบ Report ข้อมูลจิตเวช")
-    st.caption("ระบบจัดการข้อมูลและส่งออกรายงานอัตโนมัติ (PDF / Excel)")
-with c_btn:
-    st.write("")
-    st.link_button("📝 เปิดแก้ไขข้อมูลบน Google Sheet", EDIT_URL, use_container_width=True)
+st.title("🌿 ระบบ Report ข้อมูลจิตเวช")
+st.caption("ระบบจัดการข้อมูลและส่งออกรายงานอัตโนมัติ (PDF / Excel)")
 
 @st.cache_data(ttl=60, show_spinner="⏳ กำลังซิงค์ข้อมูลจาก Google Sheet...")
 def load_data(url):
