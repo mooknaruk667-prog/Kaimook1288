@@ -13,7 +13,15 @@ st.set_page_config(page_title="ระบบ Report ข้อมูลจิต�
 PROTO = "https" + "://"
 SHEET_ID = "1dtpMxycg0en1_zdtsQreeLohqOVEqNyZyxCI26O5Zlc"
 SHEET_URL = f"{PROTO}docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv"
-FONT_URL = f"{PROTO}github.com/googlefonts/sarabun/raw/main/fonts/ttf/Sarabun-Regular.ttf"
+
+FONT_REG_URLS = [
+    f"{PROTO}raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Regular.ttf",
+    f"{PROTO}github.com/google/fonts/raw/main/ofl/sarabun/Sarabun-Regular.ttf",
+]
+FONT_BOLD_URLS = [
+    f"{PROTO}raw.githubusercontent.com/google/fonts/main/ofl/sarabun/Sarabun-Bold.ttf",
+    f"{PROTO}github.com/google/fonts/raw/main/ofl/sarabun/Sarabun-Bold.ttf",
+]
 
 ID_RED = "15P_z1gObqnm29vn-afAJ4JeMRQ4Y-IZw"
 ID_ORG = "1Vkl3jyY4W9h3Mv_l17xlWmbNw1A4p4-P"
@@ -21,23 +29,71 @@ ID_YEL = "1YlAPW2PBMUbkuRt0unWjJTolQ9aAp48Y"
 ID_GRN = "1Wu3vMN2idLhA5fWlY4ZsGZ64Uf_c-f-B"
 ID_LOGO = "1KYrHcRg6dvs2h0nfDf7ZxpzWpLnCqnjY"
 
-@st.cache_resource
-def init_font():
-    p = "Sarabun-Regular.ttf"
-    if not os.path.exists(p):
-        try: urllib.request.urlretrieve(FONT_URL, p)
-        except Exception: pass
-    return p
+def _find_system_thai_font():
+    keys = ("sarabun", "notosansthai", "garuda", "loma", "waree", "tlwg")
+    for root in ("/usr/share/fonts", "/usr/local/share/fonts"):
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _, filenames in os.walk(root):
+            for fn in filenames:
+                low = fn.lower()
+                if low.endswith((".ttf", ".otf")) and any(k in low for k in keys):
+                    return os.path.join(dirpath, fn)
+    return None
 
-THAI_FONT_PATH = init_font()
-try:
-    fm.fontManager.addfont(THAI_FONT_PATH)
-    THAI_FONT_NAME = fm.FontProperties(fname=THAI_FONT_PATH).get_name()
-    plt.rcParams["font.family"] = THAI_FONT_NAME
-except Exception:
+def _fetch_font(filename, urls):
+    if os.path.exists(filename) and os.path.getsize(filename) > 20000:
+        with open(filename, "rb") as f:
+            if f.read(4) in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+                return filename
+        try: os.remove(filename)
+        except Exception: pass
+    for u in urls:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = resp.read()
+            if len(data) > 20000 and data[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+                with open(filename, "wb") as f:
+                    f.write(data)
+                return filename
+        except Exception:
+            continue
+    return None
+
+@st.cache_resource
+def init_fonts():
+    reg = _fetch_font("Sarabun-Regular.ttf", FONT_REG_URLS)
+    bold = _fetch_font("Sarabun-Bold.ttf", FONT_BOLD_URLS)
+    if not reg:
+        reg = _find_system_thai_font()
+    if not bold:
+        bold = reg
+    for p in (reg, bold):
+        if p and os.path.exists(p):
+            try: fm.fontManager.addfont(p)
+            except Exception: pass
+    return reg, bold
+
+REG_PATH, BOLD_PATH = init_fonts()
+if REG_PATH:
+    try:
+        THAI_FONT_NAME = fm.FontProperties(fname=REG_PATH).get_name()
+        plt.rcParams["font.family"] = "sans-serif"
+        plt.rcParams["font.sans-serif"] = [THAI_FONT_NAME, "DejaVu Sans"]
+    except Exception:
+        THAI_FONT_NAME = "sans-serif"
+else:
     THAI_FONT_NAME = "sans-serif"
+
 plt.rcParams["axes.unicode_minus"] = False
 plt.switch_backend("Agg")
+
+def fp(size=9, bold=False):
+    p = BOLD_PATH if (bold and BOLD_PATH) else REG_PATH
+    if p:
+        return fm.FontProperties(fname=p, size=size)
+    return fm.FontProperties(size=size, weight="bold" if bold else "normal")
 
 def get_gid(val):
     s = str(val).strip()
@@ -63,9 +119,10 @@ def get_age_counts(d):
     return pd.Series(dtype=int)
 
 def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
+    st.markdown(f"**{title}**")
     counts = counts[counts > 0]
     if len(counts) == 0:
-        st.info(f"ไม่มีข้อมูล {title}")
+        st.info("ไม่มีข้อมูลในส่วนนี้")
         return
     total = int(counts.sum())
     top_c = counts.head(top_n)[::-1] if sort_desc else counts[::-1]
@@ -74,13 +131,23 @@ def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
     ax.set_facecolor("none")
     bars = ax.barh(top_c.index.astype(str), top_c.values, color=bar_color, height=0.62)
     max_v = max(top_c.values) if len(top_c) > 0 else 1
-    ax.set_xlim(0, max_v * 1.32)
+    ax.set_xlim(0, max_v * 1.35)
     for bar, val in zip(bars, top_c.values):
         pct = (val / total * 100) if total > 0 else 0
-        ax.text(val + max_v * 0.02, bar.get_y() + bar.get_height() / 2, f"{int(val)} ({pct:.1f}%)", va="center", fontsize=8.5, color="#1e293b", fontweight="bold")
-    ax.set_title(title, fontsize=10.5, fontweight="bold", color="#0f172a", loc="left", pad=8)
-    ax.tick_params(axis="y", labelsize=8.5, colors="#334155")
-    ax.tick_params(axis="x", labelsize=8, colors="#64748b")
+        ax.text(
+            val + max_v * 0.02,
+            bar.get_y() + bar.get_height() / 2,
+            f"{int(val)} ({pct:.1f}%)",
+            va="center",
+            color="#1e293b",
+            fontproperties=fp(8.5, True),
+        )
+    for lbl in ax.get_yticklabels():
+        lbl.set_fontproperties(fp(9, False))
+        lbl.set_color("#334155")
+    for lbl in ax.get_xticklabels():
+        lbl.set_fontproperties(fp(8, False))
+        lbl.set_color("#64748b")
     for sp in ["top", "right"]: ax.spines[sp].set_visible(False)
     for sp in ["left", "bottom"]: ax.spines[sp].set_color("#cbd5e1")
     plt.tight_layout()
@@ -219,13 +286,20 @@ if df is not None:
                     sz, lb, cl = [], [], []
                     if m_cnt > 0: sz.append(m_cnt); lb.append("ชาย"); cl.append("#38bdf8")
                     if f_cnt > 0: sz.append(f_cnt); lb.append("หญิง"); cl.append("#f472b6")
-                    ax_d.pie(sz, labels=lb, autopct=lambda p: f"{int(round(p*sum(sz)/100))}\n({p:.1f}%)", colors=cl, startangle=90, textprops={"fontsize": 8, "fontweight": "bold"})
+                    _, txts, atxts = ax_d.pie(
+                        sz, labels=lb,
+                        autopct=lambda p: f"{int(round(p*sum(sz)/100))}\n({p:.1f}%)",
+                        colors=cl, startangle=90,
+                        textprops={"fontproperties": fp(8.5, True)},
+                    )
+                    for t in txts: t.set_color("#334155")
+                    for at in atxts: at.set_color("#ffffff")
                     ax_d.axis("equal")
                     st.pyplot(fig_d)
                     plt.close(fig_d)
 
             # ==========================================
-            # 📈 แดชบอร์ดวิเคราะห์ข้อมูลเชิงลึก (Dx, ช่วงอายุ, ระดับสี, อำเภอ, คดี)
+            # 📈 แดชบอร์ดวิเคราะห์ข้อมูลเชิงลึก
             # ==========================================
             with st.expander("📊 แดชบอร์ดวิเคราะห์ข้อมูลเชิงลึก (การวินิจฉัย / ช่วงอายุ / ระดับสี / อำเภอ / คดี)", expanded=True):
                 g1, g2 = st.columns(2)
@@ -233,6 +307,7 @@ if df is not None:
                     dx_s = clean_series(fdf["Dx"]).value_counts()
                     draw_hbar(dx_s, "🩺 การวินิจฉัยโรค (Dx) 10 อันดับแรก", "#0ea5e9", top_n=10)
                 with g2:
+                    st.markdown("**🚦 สัดส่วนระดับสีความเสี่ยง**")
                     l_dash = {"แดง": 0, "ส้ม": 0, "เหลือง": 0, "เขียว": 0, "ไม่มีข้อมูล": 0}
                     for fu in fdf["หน้า"]:
                         fs = str(fu)
@@ -247,8 +322,14 @@ if df is not None:
                         fig_l.patch.set_alpha(0.0)
                         cmap_d = {"แดง": "#F44336", "ส้ม": "#FF9800", "เหลือง": "#FACC15", "เขียว": "#4CAF50", "ไม่มีข้อมูล": "#9E9E9E"}
                         tot_d = sum(act_d.values())
-                        ax_l.pie(act_d.values(), labels=list(act_d.keys()), autopct=lambda p: f"{int(round(p*tot_d/100))} ({p:.1f}%)", startangle=90, colors=[cmap_d[k] for k in act_d.keys()], textprops={"fontsize": 8.5, "fontweight": "bold"})
-                        ax_l.set_title("🚦 สัดส่วนระดับสีความเสี่ยง", fontsize=10.5, fontweight="bold", color="#0f172a", loc="left")
+                        ax_l.pie(
+                            act_d.values(),
+                            labels=list(act_d.keys()),
+                            autopct=lambda p: f"{int(round(p*tot_d/100))} ({p:.1f}%)",
+                            startangle=90,
+                            colors=[cmap_d[k] for k in act_d.keys()],
+                            textprops={"fontproperties": fp(9, True)},
+                        )
                         ax_l.axis("equal")
                         st.pyplot(fig_l)
                         plt.close(fig_l)
@@ -329,7 +410,7 @@ if df is not None:
                         if v_dx:
                             fig1, ax1 = plt.subplots(figsize=(2.6, 2.6))
                             lb1 = [f"{k} ({v})" for k, v in v_dx.items()]
-                            ax1.pie(v_dx.values(), labels=lb1, startangle=90, colors=plt.cm.tab20.colors, textprops={"fontsize": 7, "fontfamily": THAI_FONT_NAME})
+                            ax1.pie(v_dx.values(), labels=lb1, startangle=90, colors=plt.cm.tab20.colors, textprops={"fontproperties": fp(7.5, False)})
                             ax1.axis("equal")
                             b1 = io.BytesIO()
                             plt.savefig(b1, format="png", bbox_inches="tight", transparent=True, dpi=120)
@@ -351,7 +432,7 @@ if df is not None:
                             fig2, ax2 = plt.subplots(figsize=(2.2, 2.2))
                             cmap2 = {"แดง": "#F44336", "ส้ม": "#FF9800", "เหลือง": "#FACC15", "เขียว": "#4CAF50", "เทา": "#9E9E9E"}
                             tot_l = sum(a_lvl.values())
-                            ax2.pie(a_lvl.values(), autopct=lambda p: f"{int(round(p*tot_l/100))} ({p:.1f}%)", startangle=90, colors=[cmap2[k] for k in a_lvl.keys()], textprops={"fontsize": 8, "fontfamily": THAI_FONT_NAME})
+                            ax2.pie(a_lvl.values(), autopct=lambda p: f"{int(round(p*tot_l/100))} ({p:.1f}%)", startangle=90, colors=[cmap2[k] for k in a_lvl.keys()], textprops={"fontproperties": fp(8, True)})
                             ax2.axis("equal")
                             b2 = io.BytesIO()
                             plt.savefig(b2, format="png", bbox_inches="tight", transparent=True, dpi=120)
