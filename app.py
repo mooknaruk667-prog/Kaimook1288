@@ -36,6 +36,7 @@ try:
     plt.rcParams["font.family"] = THAI_FONT_NAME
 except Exception:
     THAI_FONT_NAME = "sans-serif"
+plt.rcParams["axes.unicode_minus"] = False
 plt.switch_backend("Agg")
 
 def get_gid(val):
@@ -43,6 +44,48 @@ def get_gid(val):
     if not s or s.lower() == "nan": return None
     m = re.search(r"(?:/d/|id=)([a-zA-Z0-9_-]+)", s)
     return m.group(1) if m else None
+
+def clean_series(s):
+    vals = s.dropna().astype(str).str.strip()
+    return vals[(vals != "") & (vals.str.lower() != "nan") & (vals != "-")]
+
+def get_age_counts(d):
+    if "ช่วง" in d.columns:
+        c = clean_series(d["ช่วง"])
+        if len(c) > 0:
+            return c.value_counts()
+    if "อายุ" in d.columns:
+        nums = pd.to_numeric(d["อายุ"], errors="coerce").dropna()
+        if len(nums) > 0:
+            bins = [0, 19, 29, 39, 49, 59, 200]
+            labels = ["ต่ำกว่า 20 ปี", "20-29 ปี", "30-39 ปี", "40-49 ปี", "50-59 ปี", "60 ปีขึ้นไป"]
+            return pd.cut(nums, bins=bins, labels=labels).value_counts(sort=False)
+    return pd.Series(dtype=int)
+
+def draw_hbar(counts, title, bar_color, top_n=10, sort_desc=True):
+    counts = counts[counts > 0]
+    if len(counts) == 0:
+        st.info(f"ไม่มีข้อมูล {title}")
+        return
+    total = int(counts.sum())
+    top_c = counts.head(top_n)[::-1] if sort_desc else counts[::-1]
+    fig, ax = plt.subplots(figsize=(5.2, max(2.4, len(top_c) * 0.42)))
+    fig.patch.set_alpha(0.0)
+    ax.set_facecolor("none")
+    bars = ax.barh(top_c.index.astype(str), top_c.values, color=bar_color, height=0.62)
+    max_v = max(top_c.values) if len(top_c) > 0 else 1
+    ax.set_xlim(0, max_v * 1.32)
+    for bar, val in zip(bars, top_c.values):
+        pct = (val / total * 100) if total > 0 else 0
+        ax.text(val + max_v * 0.02, bar.get_y() + bar.get_height() / 2, f"{int(val)} ({pct:.1f}%)", va="center", fontsize=8.5, color="#1e293b", fontweight="bold")
+    ax.set_title(title, fontsize=10.5, fontweight="bold", color="#0f172a", loc="left", pad=8)
+    ax.tick_params(axis="y", labelsize=8.5, colors="#334155")
+    ax.tick_params(axis="x", labelsize=8, colors="#64748b")
+    for sp in ["top", "right"]: ax.spines[sp].set_visible(False)
+    for sp in ["left", "bottom"]: ax.spines[sp].set_color("#cbd5e1")
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
 
 def mask_pdpa(df_in):
     d = df_in.copy()
@@ -89,7 +132,7 @@ def build_excel(export_df, export_cols):
 st.markdown("<style>.stApp{background-color:#F8FAFC;} h1{color:#0284c7;font-family:'Sarabun',sans-serif;} [data-testid='stMetric']{background:#fff;border-radius:16px;padding:20px;border:1px solid #e2e8f0;border-left:6px solid #0ea5e9;}</style>", unsafe_allow_html=True)
 
 st.title("🌿 ระบบ Report ข้อมูลจิตเวช")
-st.caption("ระบบจัดการข้อมูลและส่งออกรายงานอัตโนมัติ (PDF / Excel)")
+st.caption("ระบบจัดการข้อมูล แดชบอร์ดวิเคราะห์สถิติ และส่งออกรายงานอัตโนมัติ (PDF / Excel)")
 
 @st.cache_data(ttl=60, show_spinner="⏳ กำลังซิงค์ข้อมูลจาก Google Sheet...")
 def load_data(url):
@@ -114,15 +157,15 @@ if df is not None:
     df.columns = df.columns.astype(str).str.strip().str.replace("\u200b", "")
     if "นัดแพทย์" in df.columns and "นัด" not in df.columns:
         df.rename(columns={"นัดแพทย์": "นัด"}, inplace=True)
-    for col in ["ชื่อ-สกุล", "เพศ", "สถานะ", "Dx", "อาการปัจจุบัน", "หน้า", "ห้อง", "แพทย์", "นัด"]:
+    for col in ["ชื่อ-สกุล", "เพศ", "สถานะ", "Dx", "อาการปัจจุบัน", "หน้า", "ห้อง", "แพทย์", "นัด", "อายุ", "ช่วง", "อ.", "คดี"]:
         if col not in df.columns: df[col] = ""
 
     t_col = "คอลัมน์ 1" if "คอลัมน์ 1" in df.columns else ("วันที่" if "วันที่" in df.columns else df.columns[0])
     df[t_col] = df[t_col].astype(str).str.strip()
 
-    u_dates = ["ทั้งหมด"] + sorted(list(set([d for d in df[t_col].dropna().unique() if str(d).strip() != "" and str(d).lower() != "nan"])))
-    u_docs = ["ทั้งหมด"] + sorted(list(set([str(d).strip() for d in df["แพทย์"].dropna().unique() if str(d).strip() != "" and str(d).lower() != "nan"])))
-    u_stat = ["ทั้งหมด"] + sorted(list(set([str(d).strip() for d in df["สถานะ"].dropna().unique() if str(d).strip() != "" and str(d).lower() != "nan"])))
+    u_dates = ["ทั้งหมด"] + sorted(list(set(clean_series(df[t_col]).unique())))
+    u_docs = ["ทั้งหมด"] + sorted(list(set(clean_series(df["แพทย์"]).unique())))
+    u_stat = ["ทั้งหมด"] + sorted(list(set(clean_series(df["สถานะ"]).unique())))
     u_cols = ["ทั้งหมด", "🔴 แดง", "🟠 ส้ม", "🟡 เหลือง", "🟢 เขียว", "⚪ ไม่มีข้อมูล"]
 
     fc1, fc2, fc3, fc4 = st.columns(4)
@@ -154,6 +197,9 @@ if df is not None:
             fdf = fdf.sort_values(by="นัด").reset_index(drop=True)
             st.markdown("---")
 
+            # ==========================================
+            # 📊 KPI Cards & สัดส่วนเพศ
+            # ==========================================
             tot_p = len(fdf)
             new_p = len(fdf[fdf["สถานะ"].astype(str).str.strip() == "รายใหม่"])
             red_p = sum(fdf["หน้า"].fillna("").astype(str).str.contains(ID_RED, na=False))
@@ -171,12 +217,54 @@ if df is not None:
                     fig_d, ax_d = plt.subplots(figsize=(2.5, 1.5))
                     fig_d.patch.set_alpha(0.0)
                     sz, lb, cl = [], [], []
-                    if m_cnt > 0: sz.append(m_cnt); lb.append("Male"); cl.append("#38bdf8")
-                    if f_cnt > 0: sz.append(f_cnt); lb.append("Female"); cl.append("#f472b6")
-                    ax_d.pie(sz, labels=lb, autopct="%1.1f%%", colors=cl, startangle=90, textprops={"fontsize": 8, "fontweight": "bold"})
+                    if m_cnt > 0: sz.append(m_cnt); lb.append("ชาย"); cl.append("#38bdf8")
+                    if f_cnt > 0: sz.append(f_cnt); lb.append("หญิง"); cl.append("#f472b6")
+                    ax_d.pie(sz, labels=lb, autopct=lambda p: f"{int(round(p*sum(sz)/100))}\n({p:.1f}%)", colors=cl, startangle=90, textprops={"fontsize": 8, "fontweight": "bold"})
                     ax_d.axis("equal")
                     st.pyplot(fig_d)
                     plt.close(fig_d)
+
+            # ==========================================
+            # 📈 แดชบอร์ดวิเคราะห์ข้อมูลเชิงลึก (Dx, ช่วงอายุ, ระดับสี, อำเภอ, คดี)
+            # ==========================================
+            with st.expander("📊 แดชบอร์ดวิเคราะห์ข้อมูลเชิงลึก (การวินิจฉัย / ช่วงอายุ / ระดับสี / อำเภอ / คดี)", expanded=True):
+                g1, g2 = st.columns(2)
+                with g1:
+                    dx_s = clean_series(fdf["Dx"]).value_counts()
+                    draw_hbar(dx_s, "🩺 การวินิจฉัยโรค (Dx) 10 อันดับแรก", "#0ea5e9", top_n=10)
+                with g2:
+                    l_dash = {"แดง": 0, "ส้ม": 0, "เหลือง": 0, "เขียว": 0, "ไม่มีข้อมูล": 0}
+                    for fu in fdf["หน้า"]:
+                        fs = str(fu)
+                        if ID_RED in fs: l_dash["แดง"] += 1
+                        elif ID_ORG in fs: l_dash["ส้ม"] += 1
+                        elif ID_YEL in fs: l_dash["เหลือง"] += 1
+                        elif ID_GRN in fs: l_dash["เขียว"] += 1
+                        else: l_dash["ไม่มีข้อมูล"] += 1
+                    act_d = {k: v for k, v in l_dash.items() if v > 0}
+                    if act_d:
+                        fig_l, ax_l = plt.subplots(figsize=(4.2, 2.8))
+                        fig_l.patch.set_alpha(0.0)
+                        cmap_d = {"แดง": "#F44336", "ส้ม": "#FF9800", "เหลือง": "#FACC15", "เขียว": "#4CAF50", "ไม่มีข้อมูล": "#9E9E9E"}
+                        tot_d = sum(act_d.values())
+                        ax_l.pie(act_d.values(), labels=list(act_d.keys()), autopct=lambda p: f"{int(round(p*tot_d/100))} ({p:.1f}%)", startangle=90, colors=[cmap_d[k] for k in act_d.keys()], textprops={"fontsize": 8.5, "fontweight": "bold"})
+                        ax_l.set_title("🚦 สัดส่วนระดับสีความเสี่ยง", fontsize=10.5, fontweight="bold", color="#0f172a", loc="left")
+                        ax_l.axis("equal")
+                        st.pyplot(fig_l)
+                        plt.close(fig_l)
+                    else:
+                        st.info("ไม่มีข้อมูลระดับสี")
+
+                g3, g4 = st.columns(2)
+                with g3:
+                    age_s = get_age_counts(fdf)
+                    draw_hbar(age_s, "🎂 สัดส่วนตามช่วงอายุ", "#14b8a6", top_n=10, sort_desc=False)
+                with g4:
+                    case_s = clean_series(fdf["คดี"]).value_counts()
+                    draw_hbar(case_s, "⚖️ ประเภทคดี 10 อันดับแรก", "#8b5cf6", top_n=10)
+
+                dist_s = clean_series(fdf["อ."]).value_counts()
+                draw_hbar(dist_s, "📍 10 อันดับอำเภอที่อยู่อาศัย (อ.)", "#f59e0b", top_n=10)
 
             st.markdown("---")
             pc1, pc2 = st.columns(2)
@@ -199,7 +287,7 @@ if df is not None:
                             st_df.loc[idx, "นัด"] = f"background-color: {cmap[r['นัด']]}; font-weight: 600;"
                 if "หน้า" in sub.columns:
                     rm = sub["หน้า"].fillna("").astype(str).str.contains(ID_RED, na=False)
-                    for col in st_df.columns: st_df.loc[rm, col] = "background-color: #FCE4EC;"
+                    for col in st_df.columns: st_df.loc[rm, col] = "background-color: #FCE4EC; color: #b91c1c;"
                 return st_df
 
             tab_pdf, tab_excel = st.tabs(["📄 Telepsychiatry Report", "📊 รายงานทั่วไป (Excel)"])
